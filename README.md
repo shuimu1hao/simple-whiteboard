@@ -53,7 +53,7 @@
 
 ## 安装方法
 
-1. 下载 [`dist/simple-whiteboard.apk`](dist/simple-whiteboard.apk)（或仓库 Releases 页）
+1. 前往 [Releases 页面](https://github.com/shuimu1hao/simple-whiteboard/releases/latest) 下载 `simple-whiteboard-v1.7.apk`（源码包也在同页）
 2. 点击 APK 安装；系统提示"允许安装未知应用"时授权一次即可
 3. 系统要求：Android 5.0 及以上
 
