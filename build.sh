@@ -15,7 +15,7 @@ echo "== 2/6 链接资源 + 生成 R.java =="
 aapt2 link -o build/base.apk -I "$JAR" \
   --manifest AndroidManifest.xml \
   --min-sdk-version 21 --target-sdk-version 28 \
-  --version-code 8 --version-name 1.7 \
+  --version-code 9 --version-name 1.8 \
   --java gen build/res.zip
 
 echo "== 3/6 编译 Java (ecj, 包装器自带 -7) =="

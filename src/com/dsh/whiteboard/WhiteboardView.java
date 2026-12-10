@@ -8,6 +8,9 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -31,11 +34,13 @@ public class WhiteboardView extends View {
 
     public static final String T_PEN = "pen", T_ERASER = "eraser",
             T_LINE = "line", T_ARROW = "arrow", T_RECT = "rect",
-            T_OVAL = "oval", T_MOVE = "move", T_PICK = "pick", T_CANVAS = "canvas";
+            T_OVAL = "oval", T_TEXT = "text", T_MOVE = "move", T_PICK = "pick", T_CANVAS = "canvas";
 
     public interface Callback {
         void onColorPicked(int color);
         void onViewChanged(float scale);
+        /** 请求文字输入/编辑对话框；isNew=true 时确定后需把 item 加入 items */
+        void onTextRequest(Item item, boolean isNew);
     }
 
     /** 一个白板元素：stroke / shape / image（坐标均为世界坐标） */
@@ -49,6 +54,9 @@ public class WhiteboardView extends View {
         public float width = 6f;
         public String path, mermaid;
         public float x, y, scale = 1f;
+        // text
+        public String text;
+        public float size = 40f;
     }
 
     public final ArrayList<Item> items = new ArrayList<Item>();
@@ -56,6 +64,7 @@ public class WhiteboardView extends View {
     public int color = 0xFF222222;
     public float strokeWidth = 6f;
     public int bgColor = 0xFFFFFFFF;
+    public float lastTextSize = 40f;
     public Callback callback;
 
     /** 画布类型：infinite 无限画布 / a4 有限画布（210:297） */
@@ -67,6 +76,7 @@ public class WhiteboardView extends View {
     private float viewScale = 1f, offX = 0f, offY = 0f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final HashMap<String, Bitmap> bmpCache = new HashMap<String, Bitmap>();
 
@@ -144,7 +154,29 @@ public class WhiteboardView extends View {
                 m.postScale(it.scale, it.scale, it.x, it.y);
                 c.drawBitmap(b, m, null);
             }
+        } else if ("text".equals(it.type)) {
+            if (it.text == null || it.text.isEmpty()) return;
+            StaticLayout sl = textLayout(it);
+            c.save();
+            c.translate(it.x, it.y);
+            sl.draw(c);
+            c.restore();
         }
+    }
+
+    private StaticLayout textLayout(Item it) {
+        textPaint.setColor(it.color);
+        textPaint.setTextSize(it.size);
+        return new StaticLayout(it.text, textPaint, 100000,
+                Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+    }
+
+    /** 文字实际包围盒宽高 */
+    private float[] textSize(Item it) {
+        StaticLayout sl = textLayout(it);
+        float w = 0;
+        for (int i = 0; i < sl.getLineCount(); i++) w = Math.max(w, sl.getLineWidth(i));
+        return new float[]{Math.max(w, 1), Math.max(sl.getHeight(), 1)};
     }
 
     private void drawStroke(Canvas c, Item it) {
@@ -222,12 +254,12 @@ public class WhiteboardView extends View {
                     curStroke.width = T_ERASER.equals(tool) ? Math.max(strokeWidth * 3, 24f) : strokeWidth;
                     curStroke.pts.add(new float[]{fx, fy});
                 } else if (T_MOVE.equals(tool)) {
-                    dragImg = hitImage(fx, fy);
+                    dragImg = hitMovable(fx, fy);
                     panMode = dragImg == null;
                 } else if (T_CANVAS.equals(tool)) {
                     panMode = true;
-                } else if (T_PICK.equals(tool)) {
-                    // 抬手时取色
+                } else if (T_PICK.equals(tool) || T_TEXT.equals(tool)) {
+                    // 抬手时取色 / 弹文字输入
                 } else {
                     previewShape = new Item();
                     previewShape.type = "shape";
@@ -247,7 +279,7 @@ public class WhiteboardView extends View {
                     previewShape = null;
                     if (dragImg != null) {
                         pinchDist0 = spacing(e);
-                        pinchScale0 = dragImg.scale;
+                        pinchScale0 = "text".equals(dragImg.type) ? dragImg.size : dragImg.scale;
                     } else {
                         panMode = false;
                         canvasGesture = true;
@@ -272,7 +304,11 @@ public class WhiteboardView extends View {
                     viewScale = ns;
                     notifyView();
                 } else if (dragImg != null && e.getPointerCount() >= 2 && pinchDist0 > 0) {
-                    dragImg.scale = clamp(pinchScale0 * spacing(e) / pinchDist0, 0.15f, 6f);
+                    float ratio = spacing(e) / pinchDist0;
+                    if ("text".equals(dragImg.type))
+                        dragImg.size = clamp(pinchScale0 * ratio, 8f, 400f);
+                    else
+                        dragImg.scale = clamp(pinchScale0 * ratio, 0.15f, 6f);
                 } else if (dragImg != null) {
                     dragImg.x += (x - lastX) / viewScale;
                     dragImg.y += (y - lastY) / viewScale;
@@ -322,6 +358,22 @@ public class WhiteboardView extends View {
                     tool = T_PEN;
                     if (callback != null) callback.onColorPicked(c);
                 }
+                boolean tapUp = e.getActionMasked() == MotionEvent.ACTION_UP
+                        && Math.abs(x - downX) + Math.abs(y - downY) < 12;
+                if (T_TEXT.equals(tool) && tapUp && callback != null) {
+                    Item it = new Item();
+                    it.type = "text";
+                    it.color = color;
+                    it.size = lastTextSize;
+                    it.x = wx(x);
+                    it.y = wy(y);
+                    it.text = "";
+                    callback.onTextRequest(it, true);
+                }
+                if (T_MOVE.equals(tool) && tapUp && dragImg != null
+                        && "text".equals(dragImg.type) && callback != null) {
+                    callback.onTextRequest(dragImg, false);
+                }
                 dragImg = null;
                 panMode = false;
                 canvasGesture = false;
@@ -341,14 +393,19 @@ public class WhiteboardView extends View {
         return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
-    private Item hitImage(float fx, float fy) {
+    private Item hitMovable(float fx, float fy) {
         for (int i = items.size() - 1; i >= 0; i--) {
             Item it = items.get(i);
-            if (!"image".equals(it.type)) continue;
-            Bitmap b = getBitmap(it.path);
-            if (b == null) continue;
-            float w = b.getWidth() * it.scale, h = b.getHeight() * it.scale;
-            if (fx >= it.x && fx <= it.x + w && fy >= it.y && fy <= it.y + h) return it;
+            if ("image".equals(it.type)) {
+                Bitmap b = getBitmap(it.path);
+                if (b == null) continue;
+                float w = b.getWidth() * it.scale, h = b.getHeight() * it.scale;
+                if (fx >= it.x && fx <= it.x + w && fy >= it.y && fy <= it.y + h) return it;
+            } else if ("text".equals(it.type)) {
+                if (it.text == null || it.text.isEmpty()) continue;
+                float[] wh = textSize(it);
+                if (fx >= it.x && fx <= it.x + wh[0] && fy >= it.y && fy <= it.y + wh[1]) return it;
+            }
         }
         return null;
     }
@@ -467,6 +524,11 @@ public class WhiteboardView extends View {
                 maxX = Math.max(maxX, Math.max(it.x1, it.x2) + m);
                 minY = Math.min(minY, Math.min(it.y1, it.y2) - m);
                 maxY = Math.max(maxY, Math.max(it.y1, it.y2) + m);
+            } else if ("text".equals(it.type)) {
+                if (it.text == null || it.text.isEmpty()) continue;
+                float[] wh = textSize(it);
+                minX = Math.min(minX, it.x); maxX = Math.max(maxX, it.x + wh[0]);
+                minY = Math.min(minY, it.y); maxY = Math.max(maxY, it.y + wh[1]);
             } else {
                 Bitmap b = getBitmap(it.path);
                 if (b == null) continue;
@@ -535,6 +597,11 @@ public class WhiteboardView extends View {
                     o.put("x2", it.x2); o.put("y2", it.y2);
                     o.put("color", it.color);
                     o.put("width", it.width);
+                } else if ("text".equals(it.type)) {
+                    o.put("text", it.text == null ? "" : it.text);
+                    o.put("size", it.size);
+                    o.put("color", it.color);
+                    o.put("x", it.x); o.put("y", it.y);
                 } else {
                     o.put("path", it.path);
                     o.put("mermaid", it.mermaid == null ? "" : it.mermaid);
@@ -599,6 +666,13 @@ public class WhiteboardView extends View {
                     it.x2 = (float) o.getDouble("x2"); it.y2 = (float) o.getDouble("y2");
                     it.color = o.getInt("color");
                     it.width = (float) o.getDouble("width");
+                } else if ("text".equals(it.type)) {
+                    it.text = o.optString("text", "");
+                    if (it.text.isEmpty()) continue;
+                    it.size = (float) o.optDouble("size", 40);
+                    it.color = o.getInt("color");
+                    it.x = (float) o.getDouble("x");
+                    it.y = (float) o.getDouble("y");
                 } else {
                     it.path = o.getString("path");
                     it.mermaid = o.optString("mermaid", "");

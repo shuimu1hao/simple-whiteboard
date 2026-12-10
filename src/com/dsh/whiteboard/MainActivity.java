@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -39,9 +40,9 @@ public class MainActivity extends Activity {
 
     private final ArrayList<Button> toolBtns = new ArrayList<Button>();
     private final String[] tools = {WhiteboardView.T_PEN, WhiteboardView.T_ERASER, WhiteboardView.T_LINE,
-            WhiteboardView.T_ARROW, WhiteboardView.T_RECT, WhiteboardView.T_OVAL, WhiteboardView.T_MOVE,
-            WhiteboardView.T_PICK, WhiteboardView.T_CANVAS};
-    private final String[] toolNames = {"画笔", "橡皮", "直线", "箭头", "矩形", "椭圆", "移动", "取色", "画布"};
+            WhiteboardView.T_ARROW, WhiteboardView.T_RECT, WhiteboardView.T_OVAL, WhiteboardView.T_TEXT,
+            WhiteboardView.T_MOVE, WhiteboardView.T_PICK, WhiteboardView.T_CANVAS};
+    private final String[] toolNames = {"画笔", "橡皮", "直线", "箭头", "矩形", "椭圆", "文字", "移动", "取色", "画布"};
     private final int[] palette = {0xFF3D4449, 0xFFC96F63, 0xFF6E93B8, 0xFF7FA882,
             0xFFD9A05B, 0xFF9B86B5, 0xFF6FB5B0, 0xFFA98467};
 
@@ -74,12 +75,15 @@ public class MainActivity extends Activity {
                 if (zoomLabel != null)
                     zoomLabel.setText(Math.round(scale * 100) + "%");
             }
+            public void onTextRequest(WhiteboardView.Item item, boolean isNew) {
+                showTextDialog(item, isNew);
+            }
         };
 
         // 行1：工具（分组）
         LinearLayout r1 = row();
         for (int i = 0; i < tools.length; i++) {
-            if (i == 2 || i == 6) r1.addView(divider());
+            if (i == 2 || i == 7) r1.addView(divider());
             final String t = tools[i];
             Button btn = Ui.pill(this, toolNames[i], true);
             btn.setOnClickListener(new View.OnClickListener() {
@@ -87,9 +91,11 @@ public class MainActivity extends Activity {
                     board.tool = t;
                     refreshTools();
                     if (WhiteboardView.T_MOVE.equals(t))
-                        toast("拖动流程图图片；双指捏合缩放图片");
+                        toast("拖动图片/文字；轻点文字可编辑；双指捏合缩放");
                     else if (WhiteboardView.T_PICK.equals(t))
                         toast("点画布任意位置吸取颜色");
+                    else if (WhiteboardView.T_TEXT.equals(t))
+                        toast("点画布任意位置输入文字");
                     else if (WhiteboardView.T_CANVAS.equals(t))
                         toast("单指拖动画布；任何工具下双指都可缩放");
                 }
@@ -341,6 +347,69 @@ public class MainActivity extends Activity {
 
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------- 文字输入 ----------
+
+    private void showTextDialog(final WhiteboardView.Item it, final boolean isNew) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), 0);
+        final EditText et = new EditText(this);
+        et.setHint("输入文字（可多行）");
+        et.setText(it.text == null ? "" : it.text);
+        et.setMinLines(2);
+        et.setGravity(Gravity.TOP);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView sizeLabel = new TextView(this);
+        sizeLabel.setTextSize(12f);
+        sizeLabel.setTextColor(Ui.MUTED);
+        sizeLabel.setText("字号 " + Math.round(it.size));
+        box.addView(sizeLabel);
+        final SeekBar sizeBar = new SeekBar(this);
+        sizeBar.setMax(148); // 12..160
+        sizeBar.setProgress(Math.max(0, Math.min(148, Math.round(it.size) - 12)));
+        sizeBar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        sizeBar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+        sizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                sizeLabel.setText("字号 " + (p + 12));
+            }
+            public void onStartTrackingTouch(SeekBar s) {}
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+        box.addView(sizeBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(isNew ? "输入文字（颜色=当前画笔色）" : "编辑文字")
+                .setView(box)
+                .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        String t = et.getText().toString();
+                        it.size = sizeBar.getProgress() + 12;
+                        board.lastTextSize = it.size;
+                        if (t.trim().isEmpty()) {
+                            if (!isNew) {
+                                board.items.remove(it);
+                                board.invalidate();
+                                toast("已删除文字");
+                            }
+                            return;
+                        }
+                        it.text = t;
+                        if (isNew) board.items.add(it);
+                        board.invalidate();
+                    }
+                })
+                .setNegativeButton("取消", null);
+        if (!isNew) {
+            builder.setNeutralButton("删除", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    board.items.remove(it);
+                    board.invalidate();
+                }
+            });
+        }
+        builder.show();
     }
 
     // ---------- 画布库 ----------
