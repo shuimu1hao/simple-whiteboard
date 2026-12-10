@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="soft_bg">#FAF7F2</color>
+    <color name="soft_accent">#5B8A72</color>
+
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/soft_accent</item>
+        <item name="android:colorPrimary">@color/soft_bg</item>
+        <item name="android:colorPrimaryDark">#EDE7DC</item>
+        <item name="android:windowBackground">@color/soft_bg</item>
+        <item name="android:statusBarColor">@color/soft_bg</item>
+        <item name="android:navigationBarColor">@color/soft_bg</item>
+        <item name="android:alertDialogTheme">@style/SoftDialog</item>
+        <item name="android:textColorPrimary">#3D4449</item>
+    </style>
+
+    <style name="SoftDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/soft_accent</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:textColorPrimary">#3D4449</item>
+    </style>
+</resources>

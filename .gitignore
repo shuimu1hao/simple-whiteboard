@@ -1,0 +1,7 @@
+# 构建产物与本地工具（android.jar 46MB 不入库，用 tools/fetch-android-jar.sh 获取）
+build/
+gen/
+tools/android.jar
+tools/*.zip
+*.log
+.tmp/
